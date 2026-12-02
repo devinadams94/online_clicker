@@ -164,7 +164,7 @@ export default function ResourcesPanel() {
           <div className="text-xs mt-1">
             {cpuLevel >= 30 || spaceAgeUnlocked ? (
               <span className="text-amber-300/70">
-                +{formatNumber(cpuLevel * 0.1, 3)} per second (when OPs full)
+                +{formatNumber(cpuLevel * 0.1 * (1 + (memoryMax - 1) * 0.1), 3)} per second (when OPs full)
               </span>
             ) : (
               <span className="text-gray-500">

@@ -359,7 +359,7 @@ const useGameStore = create<GameStore>(
       wirePerSpool: 1000, // 1000 wire per spool
       autoWireBuyer: false,
       autoWireBuyerCost: 100, // $100 for auto wire buyer
-      spoolSizeUpgradeCost: 125, // $125 for first spool size upgrade (50% discount)
+      spoolSizeUpgradeCost: 50, // $50 for first spool size upgrade
       spoolSizeLevel: 1, // Starts at level 1
       lastWirePurchaseTime: new Date(),
       wirePurchaseCount: 0, // Count of wire purchases for dynamic pricing
@@ -867,10 +867,12 @@ const useGameStore = create<GameStore>(
           const newLevel = state.spoolSizeLevel + 1;
           // Each level increases wire per spool by 500% (instead of 50%)
           const newWirePerSpool = Math.floor(state.wirePerSpool * 6.0); // 500% increase = 6x multiplier
-          // Cost increases exponentially: cost * (level * 1.2)
-          // Original calculation would be: Math.floor(state.spoolSizeUpgradeCost * (newLevel * 1.2))
-          // 50% discount applied to the formula
-          const newCost = Math.floor(state.spoolSizeUpgradeCost * (newLevel * 1.2) * 0.5);
+          // Cost increases linearly: base cost + (level * increment)
+          // Base cost: $50, increment: $5 per level
+          // Level 1: $50, Level 2: $55, Level 3: $60, etc.
+          const baseCost = 50;
+          const increment = 5;
+          const newCost = baseCost + (newLevel * increment);
           
           
           return {
@@ -1111,7 +1113,12 @@ const useGameStore = create<GameStore>(
           wire: gameState.wire,
           wireHarvesters: gameState.wireHarvesters,
           oreHarvesters: gameState.oreHarvesters,
-          factories: gameState.factories
+          factories: gameState.factories,
+          solarArrays: gameState.solarArrays,
+          batteries: gameState.batteries,
+          energy: gameState.energy,
+          maxEnergy: gameState.maxEnergy,
+          energyPerSecond: gameState.energyPerSecond
         });
         
         // Protect these values from being reset
@@ -1125,11 +1132,27 @@ const useGameStore = create<GameStore>(
           totalPaperclipsMade: gameState.totalPaperclipsMade,
           wireHarvesters: gameState.wireHarvesters,
           oreHarvesters: gameState.oreHarvesters,
-          factories: gameState.factories
+          factories: gameState.factories,
+          // CRITICAL: Protect diamond values - premium currency must never be lost
+          diamonds: gameState.diamonds,
+          totalDiamondsSpent: gameState.totalDiamondsSpent,
+          totalDiamondsPurchased: gameState.totalDiamondsPurchased,
+          // CRITICAL: Protect energy infrastructure values
+          solarArrays: gameState.solarArrays,
+          batteries: gameState.batteries,
+          energy: gameState.energy,
+          maxEnergy: gameState.maxEnergy,
+          energyPerSecond: gameState.energyPerSecond
         });
         
         // First, validate and correct the incoming state
         const validatedState = StateValidator.validateAndCorrect(gameState);
+        
+        // Ensure space age synchronization
+        if (validatedState.unlockedTrustAbilities.includes('spaceAge') && !validatedState.spaceAgeUnlocked) {
+          console.log('[GameStore] Synchronizing spaceAgeUnlocked - found spaceAge in unlockedTrustAbilities');
+          validatedState.spaceAgeUnlocked = true;
+        }
         
         // Then restore critical values if needed
         const restoredState = criticalStateManager.restoreToState(validatedState);
@@ -3753,8 +3776,10 @@ const useGameStore = create<GameStore>(
               
               // Generate yomi when OPs are full and CPU level is high enough
               if (state.cpuLevel >= 30 || state.spaceAgeUnlocked) {
-                const yomiRate = state.cpuLevel * 0.01; // 0.01 per tick = 0.1 per second
-                console.log(`[YOMI opsTick] OPs full (${newOps}/${state.opsMax}), generating ${yomiRate.toFixed(4)} yomi/tick (CPU:${state.cpuLevel})`);
+                // Memory provides a multiplier to yomi generation
+                const memoryMultiplier = 1 + (state.memoryMax - 1) * 0.1; // Each memory point adds 10%
+                const yomiRate = state.cpuLevel * 0.01 * memoryMultiplier;
+                console.log(`[YOMI opsTick] OPs full (${newOps}/${state.opsMax}), generating ${yomiRate.toFixed(4)} yomi/tick (CPU:${state.cpuLevel} Memory:${state.memoryMax}x${memoryMultiplier.toFixed(2)})`);
                 newYomi += yomiRate;
               }
               
@@ -3939,9 +3964,11 @@ const useGameStore = create<GameStore>(
         // Generate yomi and creativity when OPs are full
         const currentOps = batchedUpdates.ops !== undefined ? batchedUpdates.ops : state.ops;
         if (currentOps >= state.opsMax && (state.cpuLevel >= 30 || state.spaceAgeUnlocked)) {
-          // Generate yomi when OPs are full - based on CPU level
-          const yomiRate = state.cpuLevel * 0.01; // 0.01 per tick = 0.1 per second (since tick runs 10x/sec)
-          console.log(`[YOMI] OPs full (${currentOps}/${state.opsMax}), generating ${yomiRate.toFixed(4)} yomi/tick (${(yomiRate * 10).toFixed(3)}/sec) CPU:${state.cpuLevel}`);
+          // Generate yomi when OPs are full - based on CPU level and memory
+          // Base rate: CPU * 0.01, with memory providing a multiplier
+          const memoryMultiplier = 1 + (state.memoryMax - 1) * 0.1; // Each memory point adds 10% to yomi generation
+          const yomiRate = state.cpuLevel * 0.01 * memoryMultiplier; // Enhanced by memory
+          console.log(`[YOMI] OPs full (${currentOps}/${state.opsMax}), generating ${yomiRate.toFixed(4)} yomi/tick (${(yomiRate * 10).toFixed(3)}/sec) CPU:${state.cpuLevel} Memory:${state.memoryMax} Multiplier:${memoryMultiplier.toFixed(2)}x`);
           batchedUpdates.yomi = (state.yomi || 0) + yomiRate;
           
           // Generate creativity if creativity is unlocked
@@ -3953,12 +3980,14 @@ const useGameStore = create<GameStore>(
           }
         }
         
-        // Trust tick
+        // Trust tick - only gain 1 trust when crossing threshold
         const nextTrustThreshold = state.nextTrustAt || 100000;
         if (state.totalPaperclipsMade >= nextTrustThreshold) {
-          const trustGain = Math.floor(state.totalPaperclipsMade / nextTrustThreshold);
+          // Only gain 1 trust per threshold, not totalPaperclips/threshold
+          const trustGain = 1;
           const newTrust = state.trust + trustGain;
-          const newThreshold = nextTrustThreshold * Math.pow(10, trustGain);
+          // Next threshold is 10x the current threshold
+          const newThreshold = nextTrustThreshold * 10;
           
           batchedUpdates.trust = newTrust;
           batchedUpdates.trustLevel = state.trustLevel + trustGain;
@@ -4314,8 +4343,10 @@ const useGameStore = create<GameStore>(
         // CRITICAL: Don't merge if current state has API data (non-zero values)
         // and persisted state would reset them to 0
         const hasApiData = currentState.paperclips > 0 || currentState.money > 0 || 
-                          currentState.autoclippers > 0 || currentState.totalPaperclipsMade > 0;
-        const persistedWouldReset = persistedState.paperclips === 0 && persistedState.money === 0;
+                          currentState.autoclippers > 0 || currentState.totalPaperclipsMade > 0 ||
+                          currentState.diamonds > 0 || currentState.spaceAgeUnlocked === true;
+        const persistedWouldReset = persistedState.paperclips === 0 && persistedState.money === 0 && 
+                                   persistedState.diamonds === 0 && persistedState.spaceAgeUnlocked === false;
         
         if (hasApiData && persistedWouldReset) {
           console.log('[GameStore] Current state has API data, persisted state would reset - keeping current');
@@ -4345,11 +4376,101 @@ const useGameStore = create<GameStore>(
           console.warn('[GameStore] Merge would reset money - keeping current value');
           merged.money = currentState.money;
         }
+        // CRITICAL: Protect diamond values
+        if (currentState.diamonds > 0 && merged.diamonds === 0) {
+          console.warn('[GameStore] Merge would reset diamonds - keeping current value');
+          merged.diamonds = currentState.diamonds;
+          merged.totalDiamondsSpent = currentState.totalDiamondsSpent;
+          merged.totalDiamondsPurchased = currentState.totalDiamondsPurchased;
+        }
+        
+        // CRITICAL: Protect space age progress
+        if (currentState.spaceAgeUnlocked === true && merged.spaceAgeUnlocked === false) {
+          console.warn('[GameStore] Merge would reset spaceAgeUnlocked - keeping current value');
+          merged.spaceAgeUnlocked = true;
+          
+          // Also protect space-related values
+          if (currentState.probes > 0) merged.probes = currentState.probes;
+          if (currentState.universeExplored > 0) merged.universeExplored = currentState.universeExplored;
+          if (currentState.wireHarvesters > 0) merged.wireHarvesters = currentState.wireHarvesters;
+          if (currentState.oreHarvesters > 0) merged.oreHarvesters = currentState.oreHarvesters;
+          if (currentState.factories > 0) merged.factories = currentState.factories;
+          if (currentState.aerogradePaperclips > 0) merged.aerogradePaperclips = currentState.aerogradePaperclips;
+          if (currentState.spaceOre > 0) merged.spaceOre = currentState.spaceOre;
+          if (currentState.spaceWire > 0) merged.spaceWire = currentState.spaceWire;
+          
+          // Protect space stats
+          if (currentState.spaceStats) {
+            merged.spaceStats = { ...currentState.spaceStats };
+          }
+          
+          // Protect space upgrades
+          if (currentState.unlockedSpaceUpgrades && currentState.unlockedSpaceUpgrades.length > 0) {
+            merged.unlockedSpaceUpgrades = [...currentState.unlockedSpaceUpgrades];
+          }
+          
+          // CRITICAL: Protect energy infrastructure
+          if (currentState.solarArrays > 0) merged.solarArrays = currentState.solarArrays;
+          if (currentState.batteries > 0) merged.batteries = currentState.batteries;
+          if (currentState.energy > 0) merged.energy = currentState.energy;
+          if (currentState.maxEnergy > 0) merged.maxEnergy = currentState.maxEnergy;
+          if (currentState.energyPerSecond > 0) merged.energyPerSecond = currentState.energyPerSecond;
+        }
+        
+        // CRITICAL: Always protect energy infrastructure (even if space age not unlocked yet)
+        if (currentState.solarArrays > 0 && merged.solarArrays === 0) {
+          console.warn('[GameStore] Merge would reset solarArrays - keeping current value');
+          merged.solarArrays = currentState.solarArrays;
+        }
+        if (currentState.batteries > 0 && merged.batteries === 0) {
+          console.warn('[GameStore] Merge would reset batteries - keeping current value');
+          merged.batteries = currentState.batteries;
+        }
+        if (currentState.energy > 0 && merged.energy === 0) {
+          console.warn('[GameStore] Merge would reset energy - keeping current value');
+          merged.energy = currentState.energy;
+        }
+        if (currentState.maxEnergy > 0 && merged.maxEnergy === 0) {
+          console.warn('[GameStore] Merge would reset maxEnergy - keeping current value');
+          merged.maxEnergy = currentState.maxEnergy;
+        }
+        if (currentState.energyPerSecond !== 0 && merged.energyPerSecond === 0) {
+          console.warn('[GameStore] Merge would reset energyPerSecond - keeping current value');
+          merged.energyPerSecond = currentState.energyPerSecond;
+        }
+        
+        // CRITICAL: Protect OPs values and recalculate opsMax
+        if (currentState.cpuLevel > 0 || currentState.memoryMax > 0) {
+          const cpuLevel = merged.cpuLevel || currentState.cpuLevel || 1;
+          const memoryMax = merged.memoryMax || currentState.memoryMax || 1;
+          const calculatedOpsMax = (memoryMax * 50) + (cpuLevel * 50);
+          
+          // Don't let opsMax be reset to a wrong value
+          if (merged.opsMax < calculatedOpsMax) {
+            console.warn('[GameStore] Merge would set incorrect opsMax - recalculating');
+            console.log('[GameStore] OpsMax calculation:', {
+              cpuLevel,
+              memoryMax,
+              calculatedOpsMax,
+              mergedOpsMax: merged.opsMax,
+              currentOpsMax: currentState.opsMax
+            });
+            merged.opsMax = calculatedOpsMax;
+          }
+          
+          // Preserve ops if it's being reset
+          if (currentState.ops > 0 && merged.ops === 0) {
+            merged.ops = currentState.ops;
+          }
+        }
         
         console.log('[GameStore] Merge result:', {
           paperclips: merged.paperclips,
           money: merged.money,
           wire: merged.wire,
+          diamonds: merged.diamonds,
+          spaceAgeUnlocked: merged.spaceAgeUnlocked,
+          probes: merged.probes,
           decision: hasApiData && persistedWouldReset ? 'kept-current' : 'merged'
         });
         
@@ -4363,6 +4484,9 @@ const useGameStore = create<GameStore>(
             paperclips: state.paperclips,
             money: state.money,
             wire: state.wire,
+            diamonds: state.diamonds,
+            totalDiamondsSpent: state.totalDiamondsSpent,
+            totalDiamondsPurchased: state.totalDiamondsPurchased,
             userId: state.userId,
             cpuLevel: state.cpuLevel,
             cpuCost: state.cpuCost,

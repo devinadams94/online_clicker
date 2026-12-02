@@ -11,6 +11,14 @@ interface ProtectedValues {
   wireHarvesters: number;
   oreHarvesters: number;
   factories: number;
+  solarArrays: number;
+  batteries: number;
+  energy: number;
+  maxEnergy: number;
+  energyPerSecond: number;
+  diamonds: number;
+  totalDiamondsSpent: number;
+  totalDiamondsPurchased: number;
 }
 
 class GameStateProtection {
@@ -52,7 +60,9 @@ class GameStateProtection {
     // Check each protected value
     const fields: (keyof ProtectedValues)[] = [
       'paperclips', 'money', 'wire', 'wirePerSpool', 'spoolSizeLevel',
-      'autoclippers', 'totalPaperclipsMade', 'wireHarvesters', 'oreHarvesters', 'factories'
+      'autoclippers', 'totalPaperclipsMade', 'wireHarvesters', 'oreHarvesters', 'factories',
+      'solarArrays', 'batteries', 'energy', 'maxEnergy', 'energyPerSecond',
+      'diamonds', 'totalDiamondsSpent', 'totalDiamondsPurchased'
     ];
     
     for (const field of fields) {

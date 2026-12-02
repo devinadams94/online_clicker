@@ -1296,10 +1296,25 @@ export default function SpaceUpgradesPanel() {
                 >
                   x100
                 </button>
+                <button
+                  className={`px-3 py-1 rounded-lg text-xs transition-all duration-300 ${
+                    (aerogradePaperclips || 0) >= 1000000
+                      ? 'bg-gradient-to-r from-green-600 to-emerald-600 hover:from-green-500 hover:to-emerald-500 text-white shadow-[0_0_10px_rgba(74,222,128,0.3)] hover:shadow-[0_0_15px_rgba(74,222,128,0.5)]' 
+                      : 'bg-gray-600/50 text-gray-400 cursor-not-allowed border border-gray-500/30'
+                  }`}
+                  onClick={() => {
+                    if ((aerogradePaperclips || 0) >= 1000000) {
+                      buildSolarArrayBulk(1000);
+                    }
+                  }}
+                  disabled={(aerogradePaperclips || 0) < 1000000}
+                >
+                  x1000
+                </button>
               </div>
             </div>
             <div className="text-xs text-green-300/70 mb-1">
-              Cost: 1000 AP each | x10: 10K AP | x100: 100K AP
+              Cost: 1000 AP each | x10: 10K AP | x100: 100K AP | x1000: 1M AP
             </div>
             <p className="text-xs text-green-200/80">
               Generate energy from stellar radiation. Each array produces {formatLargeNumber(10)} energy/sec.
@@ -1363,10 +1378,25 @@ export default function SpaceUpgradesPanel() {
                 >
                   x100
                 </button>
+                <button
+                  className={`px-2 py-1 rounded text-xs ${
+                    (aerogradePaperclips || 0) >= 500000
+                      ? 'bg-orange-600 hover:bg-orange-700 text-white' 
+                      : 'bg-gray-600 text-gray-400 cursor-not-allowed'
+                  }`}
+                  onClick={() => {
+                    if ((aerogradePaperclips || 0) >= 500000) {
+                      buildBatteryBulk(1000);
+                    }
+                  }}
+                  disabled={(aerogradePaperclips || 0) < 500000}
+                >
+                  x1000
+                </button>
               </div>
             </div>
             <div className="text-xs text-gray-300 mb-1">
-              Cost: 500 AP each | x10: 5K AP | x100: 50K AP
+              Cost: 500 AP each | x10: 5K AP | x100: 50K AP | x1000: 500K AP
             </div>
             <p className="text-xs text-gray-300">
               Store energy for later use. Each battery stores {formatLargeNumber(1000)} energy.

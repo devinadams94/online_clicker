@@ -261,8 +261,9 @@ export const addSpaceFunctions = (set: (_state: Partial<GameState>) => void, get
     const droneEfficiency = state.droneEfficiency || 1;
     const factoryEfficiency = state.factoryEfficiency || 1;
     const explorationSpeed = state.explorationSpeed || 1;
+    const spaceInfrastructureBonus = state.spaceInfrastructureBonus || 1;
     
-    console.log(`[EFFICIENCY] Mining: ${miningEfficiency}, Drone: ${droneEfficiency}, Factory: ${factoryEfficiency}`);
+    console.log(`[EFFICIENCY] Mining: ${miningEfficiency}, Drone: ${droneEfficiency}, Factory: ${factoryEfficiency}, Infrastructure: ${spaceInfrastructureBonus}`);
     
     // Initialize variables for resources
     let wireHarvestersNew = state.wireHarvesters || 0;
@@ -308,46 +309,33 @@ export const addSpaceFunctions = (set: (_state: Partial<GameState>) => void, get
     const spaceProductionBoostCount = (state.premiumUpgrades || []).filter((id: string) => id === 'space_production_boost').length;
     const premiumProductionMultiplier = spaceProductionBoostCount > 0 ? Math.pow(3, spaceProductionBoostCount) : 1;
     
-    // Calculate how much ore can be mined (limited by available matter and energy)
-    // Base value is 5 ore per drone per tick, multiplied by mining production stat and efficiency
+    // Calculate ore mining - 1 ore per second per harvester
     const oreProductionBonus = state.oreProductionBonus || 1;
-    const potentialOreMined = oreHarvesters * state.spaceStats.miningProduction * 5.0 * miningEfficiency * droneEfficiency * energyEfficiency * oreProductionBonus * premiumProductionMultiplier;
-    const actualOreMined = Math.min(potentialOreMined, currentSpaceMatter);
+    let actualOreMined = 0;
     
-    console.log(`[ORE MINING] ${oreHarvesters} harvesters producing ${actualOreMined.toFixed(2)} ore/tick (${(actualOreMined * 10).toFixed(2)}/sec), from potential ${potentialOreMined.toFixed(2)}, ore bonus: ${oreProductionBonus.toFixed(2)}x`);
-    
-    // Convert ore to wire (wire harvesters process ore into wire)
-    // Base value is 1 wire per drone per tick, multiplied by wire production stat and efficiency
-    const wireProductionBonus = state.wireProductionBonus || 1;
-    const potentialWireProduced = wireHarvesters * state.spaceStats.wireProduction * 1.0 * droneEfficiency * energyEfficiency * wireProductionBonus * premiumProductionMultiplier;
-    
-    // Initialize spaceOre if it doesn't exist
-    const currentOre = typeof state.spaceOre === 'number' ? state.spaceOre : 0;
-    const availableOre = currentOre + actualOreMined;
-    
-    // Wire production is limited by available ore
-    const actualWireProduced = Math.min(potentialWireProduced, availableOre);
-    const oreConsumed = actualWireProduced;
-    
-    console.log(`[WIRE PRODUCTION] ${wireHarvesters} harvesters producing ${actualWireProduced.toFixed(2)} wire/tick (${(actualWireProduced * 10).toFixed(2)}/sec), from potential ${potentialWireProduced.toFixed(2)}, available ore: ${availableOre.toFixed(2)}, wire bonus: ${wireProductionBonus.toFixed(2)}x`);
-    
-    // Produce Aerograde paperclips from wire (factories convert wire to paperclips)
-    // Initialize spaceWire if it doesn't exist
-    const currentWire = typeof state.spaceWire === 'number' ? state.spaceWire : 0;
-    const availableWire = currentWire + actualWireProduced;
-    
-    // Base value is 1 paperclip per factory per tick, modified by factory production stat and efficiency
-    const factoryProductionBonus = state.factoryProductionBonus || 1;
-    const potentialPaperclipsProduced = factories * state.spaceStats.factoryProduction * 1.0 * factoryEfficiency * energyEfficiency * factoryProductionBonus * premiumProductionMultiplier;
-    
-    // Paperclip production is limited by available wire
-    const maxPaperclipsFromWire = availableWire;
-    const actualPaperclipsProduced = Math.min(potentialPaperclipsProduced, maxPaperclipsFromWire);
-    
-    // Wire consumed equals paperclips produced (1:1 ratio)
-    const wireConsumed = actualPaperclipsProduced;
-    
-    console.log(`[PAPERCLIP PRODUCTION] ${factories} factories producing ${actualPaperclipsProduced.toFixed(2)} clips/tick (${(actualPaperclipsProduced * 10).toFixed(2)}/sec), from potential ${potentialPaperclipsProduced.toFixed(2)}, available wire: ${availableWire.toFixed(2)}, factory bonus: ${factoryProductionBonus.toFixed(2)}x`);
+    if (oreHarvesters > 0 && currentSpaceMatter > 0) {
+      // Base rate: 1 ore per harvester per second (0.1 per tick)
+      const baseOreRate = oreHarvesters * 0.1;
+      
+      // Apply mining efficiency bonus and other multipliers
+      const totalOreRate = baseOreRate * 
+        miningEfficiency * 
+        droneEfficiency * 
+        spaceInfrastructureBonus * 
+        energyEfficiency * 
+        premiumProductionMultiplier *
+        oreProductionBonus;
+      
+      // Mine ore, but not more than available matter
+      actualOreMined = Math.min(totalOreRate, currentSpaceMatter);
+      
+      if (actualOreMined > 0) {
+        console.log(`[PLANET MINING] Mining ${actualOreMined.toFixed(2)} ore/tick from ${currentPlanet?.name || 'Unknown'} (${oreHarvesters} harvesters)`);
+      }
+    } else if (oreHarvesters > 0 && currentSpaceMatter === 0) {
+      // Planet is fully mined, no ore can be produced from planet
+      console.log(`[PLANET MINING] Planet ${currentPlanet?.name || 'Unknown'} is fully mined - no ore production from planet`);
+    }
     
     // Probe self-replication - create new probes based on self-replication stat
     // Use statistical approach instead of looping through each probe for better performance
@@ -664,10 +652,11 @@ export const addSpaceFunctions = (set: (_state: Partial<GameState>) => void, get
       };
     }
     
-    // Handle celestial body harvesting and drone replication
+    // Handle celestial body harvesting FIRST (before wire/paperclip production)
     let newWireHarvesters = wireHarvestersNew;
     let newOreHarvesters = oreHarvestersNew;
     let resourcesHarvested = false;
+    let celestialOreExtracted = 0; // Track ore extracted from celestial bodies
     
     // Process harvesting and drone self-replication if enabled
     if (state.droneReplicationEnabled && state.unlockedSpaceUpgrades?.includes('droneReplication')) {
@@ -687,6 +676,13 @@ export const addSpaceFunctions = (set: (_state: Partial<GameState>) => void, get
         // Calculate how much to extract
         const extractedMatter = Math.min(body.resources.matter, body.resources.matter * miningRate);
         const extractedOre = Math.min(body.resources.ore, body.resources.ore * miningRate);
+        
+        // Add extracted ore to total
+        celestialOreExtracted += extractedOre;
+        
+        if (extractedOre > 0) {
+          console.log(`[CELESTIAL MINING] Extracted ${extractedOre.toFixed(2)} ore from ${body.name}`);
+        }
         
         // Update body resources
         const bodyIndex = updatedCelestialBodies.findIndex(b => b.id === body.id);
@@ -719,12 +715,54 @@ export const addSpaceFunctions = (set: (_state: Partial<GameState>) => void, get
       }
     }
     
+    // Initialize resource values
+    const currentOre = typeof state.spaceOre === 'number' ? state.spaceOre : 0;
+    const currentWire = typeof state.spaceWire === 'number' ? state.spaceWire : 0;
+    
+    // NOW we can do wire production with all ore sources accounted for
+    // Convert ore to wire (wire harvesters process ore into wire)
+    const wireProductionBonus = state.wireProductionBonus || 1;
+    let potentialWireProduced = 0;
+    let actualWireProduced = 0;
+    let oreConsumed = 0;
+    
+    // Available ore includes current ore + mined from planet + extracted from celestials
+    const availableOre = currentOre + actualOreMined + celestialOreExtracted;
+    
+    if (wireHarvesters > 0) {
+      potentialWireProduced = wireHarvesters * state.spaceStats.wireProduction * 1.0 * droneEfficiency * energyEfficiency * wireProductionBonus * premiumProductionMultiplier;
+      
+      // Wire production is limited by available ore
+      actualWireProduced = Math.min(potentialWireProduced, availableOre);
+      oreConsumed = actualWireProduced;
+    }
+    
+    console.log(`[WIRE PRODUCTION] ${wireHarvesters} harvesters producing ${actualWireProduced.toFixed(2)} wire/tick (${(actualWireProduced * 10).toFixed(2)}/sec)`);
+    console.log(`[WIRE PRODUCTION DETAILS] Potential: ${potentialWireProduced.toFixed(2)}, Available ore: ${availableOre.toFixed(2)} (current: ${currentOre.toFixed(2)}, planet: ${actualOreMined.toFixed(2)}, celestial: ${celestialOreExtracted.toFixed(2)}), Wire bonus: ${wireProductionBonus.toFixed(2)}x`);
+    
+    // Produce Aerograde paperclips from wire (factories convert wire to paperclips)
+    const availableWire = currentWire + actualWireProduced;
+    
+    // Base value is 1 paperclip per factory per tick, modified by factory production stat and efficiency
+    const factoryProductionBonus = state.factoryProductionBonus || 1;
+    const potentialPaperclipsProduced = factories * state.spaceStats.factoryProduction * 1.0 * factoryEfficiency * energyEfficiency * factoryProductionBonus * premiumProductionMultiplier;
+    
+    // Paperclip production is limited by available wire (1 wire makes 10 paperclips)
+    const maxPaperclipsFromWire = availableWire * 10;
+    const actualPaperclipsProduced = Math.min(potentialPaperclipsProduced, maxPaperclipsFromWire);
+    
+    // Wire consumed: 1 wire produces 10 paperclips
+    const wireConsumed = actualPaperclipsProduced / 10;
+    
+    console.log(`[PAPERCLIP PRODUCTION] ${factories} factories producing ${actualPaperclipsProduced.toFixed(2)} clips/tick (${(actualPaperclipsProduced * 10).toFixed(2)}/sec), from potential ${potentialPaperclipsProduced.toFixed(2)}, available wire: ${availableWire.toFixed(2)}, factory bonus: ${factoryProductionBonus.toFixed(2)}x`);
+    
     // Calculate new resource values
     const newSpaceMatter = currentSpaceMatter - actualOreMined;
     
     // Ore should accumulate first, then be consumed by wire production
-    // Final ore = starting ore + mined ore - consumed ore
-    const newSpaceOre = Math.max(0, currentOre + actualOreMined - oreConsumed);
+    // Final ore = starting ore + mined ore + celestial ore - consumed ore
+    const totalOreProduced = actualOreMined + celestialOreExtracted;
+    const newSpaceOre = Math.max(0, currentOre + totalOreProduced - oreConsumed);
     
     // Wire should accumulate from production, then be consumed by paperclip production  
     // Final wire = starting wire + produced wire - consumed wire
@@ -764,7 +802,7 @@ export const addSpaceFunctions = (set: (_state: Partial<GameState>) => void, get
     }
     
     // Debug log resource changes
-    console.log(`[RESOURCE UPDATE] Ore: ${currentOre.toFixed(2)} + ${actualOreMined.toFixed(2)} - ${oreConsumed.toFixed(2)} = ${newSpaceOre.toFixed(2)}`);
+    console.log(`[RESOURCE UPDATE] Ore: ${currentOre.toFixed(2)} + ${actualOreMined.toFixed(2)} (planet) + ${celestialOreExtracted.toFixed(2)} (celestial) - ${oreConsumed.toFixed(2)} = ${newSpaceOre.toFixed(2)}`);
     console.log(`[RESOURCE UPDATE] Wire: ${currentWire.toFixed(2)} + ${actualWireProduced.toFixed(2)} - ${wireConsumed.toFixed(2)} = ${newSpaceWire.toFixed(2)}`);
     console.log(`[RESOURCE UPDATE] Aerograde: ${(state.aerogradePaperclips || 0).toFixed(2)} + ${actualPaperclipsProduced.toFixed(2)} = ${newAerograde.toFixed(2)}`);
     
@@ -789,7 +827,7 @@ export const addSpaceFunctions = (set: (_state: Partial<GameState>) => void, get
       nextAerogradeTrustAt: newNextAerogradeTrustAt,
       
       // Production rates
-      spaceOrePerSecond: actualOreMined * 10,
+      spaceOrePerSecond: totalOreProduced * 10, // Include both planet and celestial ore
       spaceWirePerSecond: actualWireProduced * 10,
       spacePaperclipsPerSecond: actualPaperclipsProduced * 10,
       
@@ -1072,9 +1110,9 @@ export const addSpaceFunctions = (set: (_state: Partial<GameState>) => void, get
       return;
     }
     
-    // Calculate cost (starting at 10 aerograde + 0.125% per existing harvester - 90% reduction from original 1.25%)
+    // Calculate cost (starting at 10 aerograde + 0.0125% per existing harvester - 99% reduction from original 1.25%)
     const baseCost = 10;
-    const scaleFactor = Math.pow(1.00125, state.wireHarvesters); // 0.125% exponential growth (reduced by 90% from 1.25%)
+    const scaleFactor = Math.pow(1.000125, state.wireHarvesters); // 0.0125% exponential growth (reduced by 99% from 1.25%)
     const currentCost = Math.floor(baseCost * scaleFactor);
     
     if ((state.aerogradePaperclips || 0) < currentCost) {
@@ -1115,9 +1153,9 @@ export const addSpaceFunctions = (set: (_state: Partial<GameState>) => void, get
                                state.spaceWire === undefined || 
                                state.spaceMatter === undefined;
     
-    // Calculate cost (starting at 10 aerograde + 0.125% per existing harvester - 90% reduction from original 1.25%)
+    // Calculate cost (starting at 10 aerograde + 0.0125% per existing harvester - 99% reduction from original 1.25%)
     const baseCost = 10;
-    const scaleFactor = Math.pow(1.00125, state.oreHarvesters || 0); // 0.125% exponential growth (reduced by 90% from 1.25%)
+    const scaleFactor = Math.pow(1.000125, state.oreHarvesters || 0); // 0.0125% exponential growth (reduced by 99% from 1.25%)
     const currentCost = Math.floor(baseCost * scaleFactor);
     
     if ((state.aerogradePaperclips || 0) < currentCost) {
@@ -1190,9 +1228,9 @@ export const addSpaceFunctions = (set: (_state: Partial<GameState>) => void, get
       return;
     }
     
-    // Calculate cost (starting at 100 aerograde + 0.125% per existing factory - 90% reduction from original 1.25%)
+    // Calculate cost (starting at 100 aerograde + 0.0125% per existing factory - 99% reduction from original 1.25%)
     const baseCost = 100;
-    const scaleFactor = Math.pow(1.00125, state.factories); // 0.125% exponential growth (reduced by 90% from 1.25%)
+    const scaleFactor = Math.pow(1.000125, state.factories); // 0.0125% exponential growth (reduced by 99% from 1.25%)
     const currentCost = Math.floor(baseCost * scaleFactor);
     
     if ((state.aerogradePaperclips || 0) < currentCost) {

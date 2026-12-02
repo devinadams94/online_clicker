@@ -7,6 +7,7 @@ import { GameState } from "@/types/game";
 import { criticalStateManager } from '@/lib/criticalStateManager';
 import { debugCpuMemory } from '@/utils/debugCpuMemory';
 import { usePreserveState } from '@/hooks/usePreserveState';
+import { SpaceAgeRecovery } from '@/lib/spaceAgeRecovery';
 
 // Note: Space functions are now imported directly from spaceExtension.ts in the gameStore
 // This function is now just a placeholder for backward compatibility
@@ -1133,6 +1134,7 @@ export default function GameInterface() {
   const autoclippers = useGameStore(state => state.autoclippers);
   const prevDiamondsRef = useRef(diamonds);
   const prevAutoclippersRef = useRef(autoclippers);
+  const prevSpaceAgeRef = useRef(spaceAgeUnlocked);
   
   // Save immediately when critical values change
   useEffect(() => {
@@ -1152,6 +1154,22 @@ export default function GameInterface() {
       saveGameState();
     }
   }, [autoclippers, isAuthenticated, saveGameState]);
+  
+  // Save immediately when space age is unlocked
+  useEffect(() => {
+    if (spaceAgeUnlocked !== prevSpaceAgeRef.current && isAuthenticated) {
+      console.log('[GameInterface] Space Age changed from', prevSpaceAgeRef.current, 'to', spaceAgeUnlocked, '- saving immediately');
+      prevSpaceAgeRef.current = spaceAgeUnlocked;
+      
+      // Create backup when space age is unlocked
+      if (spaceAgeUnlocked) {
+        const currentState = useGameStore.getState();
+        SpaceAgeRecovery.createBackup(currentState);
+      }
+      
+      saveGameState();
+    }
+  }, [spaceAgeUnlocked, isAuthenticated, saveGameState]);
   
   // Save game state before unload/refresh to prevent data loss
   useEffect(() => {
@@ -1212,6 +1230,20 @@ export default function GameInterface() {
     window.addEventListener('blur', handleBlur);
     return () => window.removeEventListener('blur', handleBlur);
   }, [saveGameState]);
+  
+  // Create periodic backups of space age data
+  useEffect(() => {
+    if (!spaceAgeUnlocked) return;
+    
+    const backupInterval = setInterval(() => {
+      const currentState = useGameStore.getState();
+      if (currentState.spaceAgeUnlocked) {
+        SpaceAgeRecovery.createBackup(currentState);
+      }
+    }, 60000); // Every minute
+    
+    return () => clearInterval(backupInterval);
+  }, [spaceAgeUnlocked]);
 
   // Track if we've already loaded to prevent duplicate loads
   const [hasLoaded, setHasLoaded] = useState(false);
@@ -1343,9 +1375,13 @@ export default function GameInterface() {
             memoryMax: data.memoryMax,
             memoryCost: data.memoryCost,
             spaceAgeUnlocked: data.spaceAgeUnlocked,
+            aerogradePaperclips: data.aerogradePaperclips,
             wireHarvesters: data.wireHarvesters,
             oreHarvesters: data.oreHarvesters,
-            factories: data.factories
+            factories: data.factories,
+            trust: data.trust,
+            nextTrustAt: data.nextTrustAt,
+            trustLevel: data.trustLevel
           });
           // Make sure money and paperclip price are properly parsed
           const loadedMoney = typeof data.money === 'number' ? data.money : 0;
@@ -1543,7 +1579,15 @@ export default function GameInterface() {
             memoryRegenRate: data.memoryRegenRate || 1,
             
             // Advanced Resources
-            trust: data.trust || 0,
+            trust: (() => {
+              const trustValue = data.trust || 0;
+              console.log('[GameInterface] Setting trust value:', {
+                fromAPI: data.trust,
+                nextTrustAt: data.nextTrustAt,
+                finalValue: trustValue
+              });
+              return trustValue;
+            })(),
             trustLevel: data.trustLevel || 0,
             nextTrustAt: data.nextTrustAt || 100000,
             // Add yomi with logging
@@ -1682,8 +1726,8 @@ export default function GameInterface() {
             // Unlockable Features
             metricsUnlocked: data.metricsUnlocked || false,
             
-            // Space Age features - this was missing!
-            spaceAgeUnlocked: data.spaceAgeUnlocked || false,
+            // Space Age features - ensure synchronization
+            spaceAgeUnlocked: data.spaceAgeUnlocked || (data.unlockedTrustAbilities && data.unlockedTrustAbilities.includes('spaceAge')),
             probes: data.probes || 0,
             universeExplored: data.universeExplored || 0,
             wireHarvesters: data.wireHarvesters || 0,
@@ -1903,6 +1947,9 @@ export default function GameInterface() {
             paperclips: gameData.paperclips,
             money: gameData.money,
             wire: gameData.wire,
+            diamonds: gameData.diamonds,
+            totalDiamondsSpent: gameData.totalDiamondsSpent,
+            totalDiamondsPurchased: gameData.totalDiamondsPurchased,
             cpuLevel: gameData.cpuLevel,
             cpuCost: gameData.cpuCost,
             memory: gameData.memory,
@@ -1997,7 +2044,41 @@ export default function GameInterface() {
               productionMultiplier: gameData.productionMultiplier,
               megaClippers: gameData.megaClippers,
               researchPoints: gameData.researchPoints,
-              unlockedResearch: gameData.unlockedResearch
+              unlockedResearch: gameData.unlockedResearch,
+              // Fix trust value corruption
+              trust: gameData.trust,
+              trustLevel: gameData.trustLevel,
+              nextTrustAt: gameData.nextTrustAt,
+              // Fix space age upgrade not persisting
+              spaceAgeUnlocked: gameData.spaceAgeUnlocked,
+              aerogradePaperclips: gameData.aerogradePaperclips,
+              // CRITICAL: Protect diamond values - premium currency must never be lost
+              diamonds: gameData.diamonds,
+              totalDiamondsSpent: gameData.totalDiamondsSpent,
+              totalDiamondsPurchased: gameData.totalDiamondsPurchased,
+              premiumUpgrades: gameData.premiumUpgrades,
+              // CRITICAL: Fix OPs values - recalculate opsMax based on CPU and memory
+              ops: gameData.ops || 50,
+              opsMax: (() => {
+                const cpuLevel = gameData.cpuLevel || 1;
+                const memoryMax = gameData.memoryMax || 1;
+                const calculatedOpsMax = (memoryMax * 50) + (cpuLevel * 50);
+                console.log('[GameInterface] Fixing opsMax:', {
+                  cpuLevel,
+                  memoryMax,
+                  calculatedOpsMax,
+                  receivedOpsMax: gameData.opsMax
+                });
+                return calculatedOpsMax;
+              })(),
+              cpuLevel: gameData.cpuLevel,
+              memoryMax: gameData.memoryMax,
+              // CRITICAL: Fix energy infrastructure not persisting
+              solarArrays: gameData.solarArrays,
+              batteries: gameData.batteries,
+              energy: gameData.energy,
+              maxEnergy: gameData.maxEnergy,
+              energyPerSecond: gameData.energyPerSecond
             });
           }, 50);
           
@@ -2012,7 +2093,20 @@ export default function GameInterface() {
               spoolSizeLevel: afterState.spoolSizeLevel,
               wireHarvesters: afterState.wireHarvesters,
               oreHarvesters: afterState.oreHarvesters,
-              factories: afterState.factories
+              factories: afterState.factories,
+              trust: afterState.trust,
+              trustLevel: afterState.trustLevel,
+              nextTrustAt: afterState.nextTrustAt,
+              spaceAgeUnlocked: afterState.spaceAgeUnlocked,
+              aerogradePaperclips: afterState.aerogradePaperclips,
+              diamonds: afterState.diamonds,
+              totalDiamondsSpent: afterState.totalDiamondsSpent,
+              totalDiamondsPurchased: afterState.totalDiamondsPurchased,
+              solarArrays: afterState.solarArrays,
+              batteries: afterState.batteries,
+              energy: afterState.energy,
+              maxEnergy: afterState.maxEnergy,
+              energyPerSecond: afterState.energyPerSecond
             });
           }, 100);
           
@@ -2031,6 +2125,26 @@ export default function GameInterface() {
           if (offlineProgressApplied) {
             // This could be implemented with a toast notification or modal
           }
+          
+          // CRITICAL: Verify diamond values are from database
+          setTimeout(() => {
+            const currentState = useGameStore.getState();
+            if (currentState.diamonds !== data.diamonds) {
+              console.warn('[GameInterface] Diamond mismatch detected! Forcing database value');
+              console.log('[GameInterface] Current diamonds:', currentState.diamonds, 'Database diamonds:', data.diamonds);
+              useGameStore.setState({
+                diamonds: data.diamonds || 0,
+                totalDiamondsSpent: data.totalDiamondsSpent || 0,
+                totalDiamondsPurchased: data.totalDiamondsPurchased || 0
+              });
+            }
+            
+            // Check if space age recovery is needed
+            if (SpaceAgeRecovery.needsRecovery(currentState)) {
+              console.warn('[GameInterface] Space Age recovery needed - restoring from backup');
+              SpaceAgeRecovery.recover(useGameStore.setState);
+            }
+          }, 200); // Extra delay to ensure all other updates have completed
           
           // Mark initial load as complete
           setInitialLoadComplete(true);

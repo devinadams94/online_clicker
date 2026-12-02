@@ -102,12 +102,14 @@ export async function POST(request: Request) {
       case 'special':
         if (upgradeId === 'space_jumpstart') {
           updateData.spaceAgeUnlocked = true;
-          updateData.probes = 100;
+          // If already in space age, add 100 more probes, otherwise set to 100
+          updateData.probes = user.gameState.spaceAgeUnlocked ? user.gameState.probes + 100 : 100;
           // Convert all paperclips to aerograde + 1 million bonus
           const totalPaperclips = user.gameState.paperclips;
           updateData.paperclips = 0;
           updateData.aerogradePaperclips = user.gameState.aerogradePaperclips + totalPaperclips + 1000000;
           console.log(`[USE-UPGRADE API] Space jumpstart: Converting ${totalPaperclips} paperclips to aerograde + 1M bonus`);
+          console.log(`[USE-UPGRADE API] Space age already unlocked: ${user.gameState.spaceAgeUnlocked}, new probe count: ${updateData.probes}`);
         }
         break;
     }

@@ -198,6 +198,31 @@ model GameState {
   totalDiamondsPurchased     Float    @default(0)
   premiumUpgrades            String   @default("[]")
   
+  // Space Market fields
+  spaceMarketDemand          Float    @default(100)
+  spaceMarketMaxDemand       Float    @default(500)
+  spaceMarketMinDemand       Float    @default(10)
+  spacePaperclipPrice        Float    @default(0.50)
+  spaceAerogradePrice        Float    @default(50.00)
+  spaceOrePrice              Float    @default(5.00)
+  spaceWirePrice             Float    @default(10.00)
+  spacePaperclipsSold        Float    @default(0)
+  spaceAerogradeSold         Float    @default(0)
+  spaceOreSold               Float    @default(0)
+  spaceWireSold              Float    @default(0)
+  spaceTotalSales            Float    @default(0)
+  spaceMarketTrend           Float    @default(0)
+  spaceMarketVolatility      Float    @default(0.20)
+  energyConsumedPerSecond    Float    @default(0)
+  spaceAutoSellEnabled       Boolean  @default(false)
+  spaceAutoSellUnlocked      Boolean  @default(false)
+  spaceSmartPricingEnabled   Boolean  @default(false)
+  spaceSmartPricingUnlocked  Boolean  @default(false)
+  
+  // Play time tracking fields
+  activePlayTime             Float    @default(0)
+  lastDiamondRewardTime      Float    @default(0)
+  
   lastSaved                  DateTime @default(now())
   lastPriceUpdate            DateTime @default(now())
   user                       User     @relation(fields: [userId], references: [id], onDelete: Cascade)

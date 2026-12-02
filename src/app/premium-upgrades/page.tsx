@@ -91,6 +91,28 @@ const premiumUpgrades: PremiumUpgrade[] = [
     repurchasable: true,
   },
   {
+    id: 'instant_money_large',
+    name: 'Major Cash Injection',
+    description: 'Instantly receive $50 million',
+    effect: '+$50,000,000',
+    cost: 1000,
+    icon: '💎',
+    category: 'instant',
+    instant: { type: 'money', amount: 50000000 },
+    repurchasable: true,
+  },
+  {
+    id: 'instant_money_mega',
+    name: 'Mega Cash Injection',
+    description: 'Instantly receive $100 million',
+    effect: '+$100,000,000',
+    cost: 2000,
+    icon: '💸',
+    category: 'instant',
+    instant: { type: 'money', amount: 100000000 },
+    repurchasable: true,
+  },
+  {
     id: 'instant_wire',
     name: 'Wire Supply',
     description: 'Instantly receive 10 million wire',
@@ -129,6 +151,7 @@ const premiumUpgrades: PremiumUpgrade[] = [
     cost: 1000,
     icon: '🚀',
     category: 'special',
+    repurchasable: true,
   },
   {
     id: 'prestige_boost',
@@ -253,6 +276,11 @@ export default function PremiumUpgrades() {
       const response = await fetch('/api/game/load');
       if (response.ok) {
         const data = await response.json();
+        console.log('[PREMIUM UPGRADES] Loaded data:', {
+          diamonds: data.diamonds,
+          premiumUpgrades: data.premiumUpgrades,
+          userEmail: session?.user?.email
+        });
         setDiamonds(data.diamonds || 0);
         setPurchasedUpgrades(data.premiumUpgrades || []);
         
@@ -262,6 +290,8 @@ export default function PremiumUpgrades() {
           counts[id] = (counts[id] || 0) + 1;
         });
         setPurchaseCounts(counts);
+      } else {
+        console.error('[PREMIUM UPGRADES] Failed to load data:', response.status, response.statusText);
       }
     } catch (error) {
       console.error('Failed to fetch user data:', error);
@@ -368,6 +398,20 @@ export default function PremiumUpgrades() {
           <div className="mt-6 text-2xl text-purple-300">
             Your Diamonds: <span className="font-bold">{diamonds.toLocaleString()} 💎</span>
           </div>
+          {session?.user?.email && (
+            <div className="mt-2 text-sm text-gray-400">
+              Logged in as: {session.user.email}
+            </div>
+          )}
+          <button
+            onClick={() => {
+              console.log('[PREMIUM UPGRADES] Manual refresh triggered');
+              fetchUserData();
+            }}
+            className="mt-4 px-4 py-2 bg-purple-600 hover:bg-purple-700 text-white rounded-lg transition-colors text-sm"
+          >
+            Refresh Diamond Balance
+          </button>
         </div>
 
         {/* Category Filter */}

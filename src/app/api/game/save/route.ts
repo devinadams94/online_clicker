@@ -486,8 +486,15 @@ export async function POST(req: Request) {
           highestRun: Math.max(parseFloat(body.highestRun || 0), parseFloat(body.paperclips || 0), parseFloat(body.aerogradePaperclips || 0)),
           revenuePerSecond: parseFloat(body.revenuePerSecond || 0),
           
-          // Save Space Age values
-          spaceAgeUnlocked: Boolean(body.spaceAgeUnlocked),
+          // Save Space Age values with better error handling
+          spaceAgeUnlocked: (() => {
+            // Log the value being saved
+            const value = Boolean(body.spaceAgeUnlocked);
+            if (value === true) {
+              console.log('[SAVE API] Saving spaceAgeUnlocked as TRUE');
+            }
+            return value;
+          })(),
           probes: parseFloat(body.probes || 0),
           universeExplored: parseFloat(body.universeExplored || 0),
           // Note: wireHarvesters, oreHarvesters, and factories are already saved in the raw SQL update above
@@ -871,6 +878,13 @@ export async function POST(req: Request) {
           
           // Premium upgrades array
           // REMOVED premiumUpgrades - field doesn't exist in database schema
+          
+          // Energy System fields - CRITICAL: These were missing!
+          solarArrays: parseFloat(body.solarArrays || 0),
+          batteries: parseFloat(body.batteries || 0),
+          energy: parseFloat(body.energy || 0),
+          maxEnergy: parseFloat(body.maxEnergy || 0),
+          energyPerSecond: parseFloat(body.energyPerSecond || 0),
           
           metricsUnlocked: Boolean(body.metricsUnlocked),
           lastSaved: new Date(),
